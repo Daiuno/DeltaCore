@@ -81,7 +81,12 @@ public class ExternalGameControllerManager: UIResponder
         var nextPlayerIndex = -1
         
 #if os(tvOS)
-        let sortedGameControllers = self.connectedControllers.filter({ !$0.name.contains("Siri Remote") }).sorted { ($0.playerIndex ?? -1) < ($1.playerIndex ?? -1) }
+        // Leave remotes out of this scan so either one can connect without taking player 1
+        // from a gamepad. A remote is still given an index, and its input is delivered.
+        let sortedGameControllers = self.connectedControllers.filter { controller in
+            guard let remote = controller as? MFiGameController else { return true }
+            return !remote.isSiriRemote
+        }.sorted { ($0.playerIndex ?? -1) < ($1.playerIndex ?? -1) }
 #else
         let sortedGameControllers = self.connectedControllers.sorted { ($0.playerIndex ?? -1) < ($1.playerIndex ?? -1) }
 #endif

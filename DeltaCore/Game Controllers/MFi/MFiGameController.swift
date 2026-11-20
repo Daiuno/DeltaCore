@@ -388,22 +388,41 @@ public class MFiGameController: NSObject, GameController
 #if os(tvOS)
 extension MFiGameController
 {
-    /// The Siri Remote only has a micro gamepad profile (no extended gamepad).
+    /// A remote reports a micro gamepad and no extended gamepad. This matches the Siri Remote,
+    /// the iPhone Remote app, and a coalesced remote if the system still combines them.
     public var isSiriRemote: Bool {
         return self.controller.extendedGamepad == nil && self.controller.microGamepad != nil && self.controller.productCategory.contains("Remote")
     }
     
-    /// Click uses the finger's position: rim is a direction, center is A. A swipe is a separate direction.
-    /// Play/Pause is B. The TV button is Menu. Another gamepad does not disable the remote.
+    /// Hardware clickpad: the outer ring is a direction, the inner ring is A, and a swipe is separate.
+    /// The iPhone Remote app has neither ring. Its touchpad click is A and movement is a swipe.
+    /// Play/Pause is Start. The TV button is Menu and stays on UIPress.
     private func configureSiriRemote(_ microGamepad: GCMicroGamepad, inputChangedHandler: @escaping (MFiGameController.Input, Bool) -> Void)
     {
-        
-        // Absolute position is where the finger is resting. The digital d-pad buttons are not used.
-        microGamepad.reportsAbsoluteDpadValues = true
-        microGamepad.allowsRotation = true
-        
         let profile = self.controller.physicalInputProfile
-        [GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY, GCInputButtonMenu].forEach { profile.buttons[$0]?.pressedChangedHandler = nil }
+        let centerButton = profile.buttons[GCInputDirectionalCenterButton]
+        let category = self.controller.productCategory
+        // A clickpad has a fixed center, so the finger's position is absolute. The iPhone
+        // Remote app is a sliding trackpad and has no center to measure from.
+        let physicalTouchSurface = centerButton != nil
+            || profile.dpads[GCInputDirectionalCardinalDpad] != nil
+            || category == GCProductCategorySiriRemote1stGen
+            || category == GCProductCategorySiriRemote2ndGen
+        microGamepad.reportsAbsoluteDpadValues = physicalTouchSurface
+        microGamepad.allowsRotation = physicalTouchSurface
+        
+        let bindClick = { [weak self] (button: GCControllerButtonInput) in
+            button.pressedChangedHandler = { [weak self] _, _, pressed in
+                self?.siriCenterHeld = pressed
+                if pressed { self?.cancelSiriSwipe(inputChangedHandler) }
+                inputChangedHandler(.a, pressed)
+            }
+        }
+        // buttonA is "press anywhere on the touch surface", including the outer ring.
+        // Clear it here so a ring click is not also A. The inner ring, when present, is bound below.
+        [GCInputButtonA, GCInputButtonB, GCInputButtonX, GCInputButtonY, GCInputButtonMenu,
+         GCInputMicroGamepadButtonA, GCInputDirectionalTouchSurfaceButton].forEach { profile.buttons[$0]?.pressedChangedHandler = nil }
+        microGamepad.buttonA.pressedChangedHandler = nil
         if let dPad = profile.dpads[GCInputDirectionPad]
         {
             [dPad.up, dPad.down, dPad.left, dPad.right].forEach { $0.pressedChangedHandler = nil }
@@ -411,10 +430,10 @@ extension MFiGameController
             dPad.yAxis.valueChangedHandler = nil
         }
         
-        profile.buttons[GCInputDirectionalCenterButton]?.pressedChangedHandler = { [weak self] _, _, pressed in
-            self?.siriCenterHeld = pressed
-            if pressed { self?.cancelSiriSwipe(inputChangedHandler) }
-            inputChangedHandler(.a, pressed)
+        if let centerButton {
+            bindClick(centerButton)
+        } else {
+            bindClick(microGamepad.buttonA)
         }
         
         if let dPad = profile.dpads[GCInputDirectionalCardinalDpad] {

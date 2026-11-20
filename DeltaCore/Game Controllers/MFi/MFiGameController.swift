@@ -232,10 +232,11 @@ public class MFiGameController: NSObject, GameController
         
         // Menu = Primary menu button (Start/+/Menu)
         let menuButton = profile.buttons[GCInputButtonMenu]
-        menuButton?.pressedChangedHandler = { (button, value, pressed) in inputChangedHandler(.menu, pressed) }
+        menuButton?.pressedChangedHandler = { (button, value, pressed) in inputChangedHandler(.start, pressed) }
         
         let shareButton = profile.buttons[GCInputButtonShare]
-        shareButton?.pressedChangedHandler = { (button, value, pressed) in inputChangedHandler(.menu, pressed) }
+        shareButton?.preferredSystemGestureState = .disabled
+        shareButton?.pressedChangedHandler = { (button, value, pressed) in inputChangedHandler(.select, pressed) }
         
         let XboxPaddleOne = profile.buttons[GCInputXboxPaddleOne]
         XboxPaddleOne?.pressedChangedHandler = { (button, value, pressed) in inputChangedHandler(.menu, pressed) }
@@ -256,6 +257,7 @@ public class MFiGameController: NSObject, GameController
         if let optionsButton = profile.buttons[GCInputButtonOptions]
         {
             optionsButton.pressedChangedHandler = { (button, value, pressed) in inputChangedHandler(.select, pressed) }
+            optionsButton.preferredSystemGestureState = .disabled
             
             // .alwaysReceive == asking permission to record screen every time button is pressed as of iOS 16.3 (annoying).
             // optionsButton.preferredSystemGestureState = .alwaysReceive
@@ -371,9 +373,6 @@ public class MFiGameController: NSObject, GameController
             
             // Disable "Show Game Center" gesture
             homeButton.preferredSystemGestureState = .disabled
-            
-            // Re-map Menu button to Start
-            menuButton?.pressedChangedHandler = { (button, value, pressed) in inputChangedHandler(.start, pressed) }
         }
         
         #if os(tvOS)

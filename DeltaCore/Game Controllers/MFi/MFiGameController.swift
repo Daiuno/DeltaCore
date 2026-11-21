@@ -117,6 +117,12 @@ public class MFiGameController: NSObject, GameController
     private var siriCardinalHeld = false
     /// The center select key is held. Blocks swipe outright while true.
     private var siriCenterHeld = false
+    /// Remote-app pad is being turned into a pointer instead of a swipe.
+    private var siriCursorCapturing = false
+    /// A finger-down gesture is in progress. The pad center is not an up event.
+    private var siriCursorContact = false
+    private var siriCursorLastX: Float = 0
+    private var siriCursorLastY: Float = 0
     #endif
     
     public var name: String {
@@ -387,6 +393,47 @@ public class MFiGameController: NSObject, GameController
 #if os(tvOS)
 extension MFiGameController
 {
+    /// One sample from the iPhone Remote app touchpad while a touch-capable game is running.
+    /// Y is positive up. Movement is the change since the previous sample.
+    public enum RemoteTrackpadSample {
+        /// Finger is on the pad. The landing sample is `(0, 0)`.
+        case move(dx: Float, dy: Float)
+        /// Finger left. The snap back to zero is not movement.
+        case lift
+        /// Click of the touch surface. This is not also the A button.
+        case press(Bool)
+    }
+    
+    /// When this returns true, Remote-app swipes and the touch click are delivered to `remoteTrackpadHandler`.
+    public static var shouldCaptureRemoteTrackpad: (() -> Bool)?
+    /// Called on the HID queue.
+    public static var remoteTrackpadHandler: ((RemoteTrackpadSample) -> Void)?
+    
+    /// The Remote app's default dpad is a sliding window: the value is how far the finger is from the
+    /// window center, and the window follows the finger. While it keeps up, a steady slide reports no
+    /// change, so a pointer that integrates deltas stops. Absolute positions keep moving for the whole stroke.
+    /// Menus leave the window in place. Only an active pointer capture turns this on.
+    public static func updateRemoteAppDpadReporting() {
+        let absolute = shouldCaptureRemoteTrackpad?() == true
+        for controller in GCController.controllers() {
+            guard let micro = controller.microGamepad,
+                  controller.extendedGamepad == nil,
+                  controller.productCategory.contains("Remote"),
+                  !hasPhysicalTouchSurface(controller) else { continue }
+            micro.reportsAbsoluteDpadValues = absolute
+        }
+    }
+    
+    /// Hardware clickpads already report absolute positions. The Remote app does not.
+    private static func hasPhysicalTouchSurface(_ controller: GCController) -> Bool {
+        let profile = controller.physicalInputProfile
+        let category = controller.productCategory
+        return profile.buttons[GCInputDirectionalCenterButton] != nil
+            || profile.dpads[GCInputDirectionalCardinalDpad] != nil
+            || category == GCProductCategorySiriRemote1stGen
+            || category == GCProductCategorySiriRemote2ndGen
+    }
+    
     /// A remote reports a micro gamepad and no extended gamepad. This matches the Siri Remote,
     /// the iPhone Remote app, and a coalesced remote if the system still combines them.
     public var isSiriRemote: Bool {
@@ -432,7 +479,19 @@ extension MFiGameController
         if let centerButton {
             bindClick(centerButton)
         } else {
-            bindClick(microGamepad.buttonA)
+            // Remote app: press anywhere is A, unless a touch-capable game is using it as a pointer.
+            microGamepad.buttonA.pressedChangedHandler = { [weak self] _, _, pressed in
+                guard let self else { return }
+                if !physicalTouchSurface, MFiGameController.shouldCaptureRemoteTrackpad?() == true {
+                    self.siriCenterHeld = pressed
+                    self.cancelSiriSwipe(inputChangedHandler)
+                    MFiGameController.remoteTrackpadHandler?(.press(pressed))
+                    return
+                }
+                self.siriCenterHeld = pressed
+                if pressed { self.cancelSiriSwipe(inputChangedHandler) }
+                inputChangedHandler(.a, pressed)
+            }
         }
         
         if let dPad = profile.dpads[GCInputDirectionalCardinalDpad] {
@@ -454,8 +513,32 @@ extension MFiGameController
         }
         
         let track: (Float, Bool) -> Void = { [weak self] value, isX in
-            if isX { self?.siriTouchX = value } else { self?.siriTouchY = value }
-            self?.trackSiriTouch(inputChangedHandler)
+            guard let self else { return }
+            if isX { self.siriTouchX = value } else { self.siriTouchY = value }
+            // Hardware clickpads keep swipe and A. Only the sliding Remote-app pad can become a pointer.
+            if !physicalTouchSurface, MFiGameController.shouldCaptureRemoteTrackpad?() == true {
+                // Flip before the finger is down. Changing it mid-stroke would jump the reported position.
+                if !self.siriCursorContact {
+                    microGamepad.reportsAbsoluteDpadValues = true
+                }
+                if !self.siriCursorCapturing {
+                    self.siriCursorCapturing = true
+                    self.cancelSiriSwipe(inputChangedHandler)
+                }
+                self.trackRemoteCursor()
+                return
+            }
+            if self.siriCursorCapturing {
+                self.siriCursorCapturing = false
+                if !physicalTouchSurface {
+                    microGamepad.reportsAbsoluteDpadValues = false
+                }
+                if self.siriCursorContact {
+                    self.siriCursorContact = false
+                    MFiGameController.remoteTrackpadHandler?(.lift)
+                }
+            }
+            self.trackSiriTouch(inputChangedHandler)
         }
         
         if let dPad = profile.dpads[GCInputDirectionalDpad] {
@@ -472,6 +555,57 @@ extension MFiGameController
         }
         // Siri Remote Menu is UIPress-only (see ManicApplication.sendEvent). Do not bind
         // buttonMenu — it rarely fires and would duplicate Menu if it ever did.
+    }
+    
+    /// Absolute finger position on the Remote app pad, as pointer travel.
+    /// A lift is the system writing (0, 0). A position such as 0.04 is still the finger, so crossing the middle stays one gesture.
+    private func trackRemoteCursor()
+    {
+        let idle: Float = 0.08
+        // Lift resets an axis to 0. The center of a stroke is a small non-zero reading.
+        let home: Float = 0.0001
+        let x = siriTouchX
+        let y = siriTouchY
+        if !siriCursorContact
+        {
+            // No finger yet. The origin is also where a lifted pad rests.
+            if abs(x) < idle, abs(y) < idle { return }
+            siriCursorContact = true
+            siriCursorLastX = x
+            siriCursorLastY = y
+            MFiGameController.remoteTrackpadHandler?(.move(dx: 0, dy: 0))
+            return
+        }
+        let dx = x - siriCursorLastX
+        let dy = y - siriCursorLastY
+        let xHome = abs(x) <= home
+        let yHome = abs(y) <= home
+        // One callback often carries only one axis. A real lift sends each axis home from wherever it was.
+        let resetX = xHome && abs(dx) > idle
+        let resetY = yHome && abs(dy) > idle
+        if xHome, yHome, resetX || resetY
+        {
+            siriCursorContact = false
+            MFiGameController.remoteTrackpadHandler?(.lift)
+            return
+        }
+        // This axis went home while the other is still down. Keep its previous position.
+        // If the finger continues through the center, the next sample includes this step.
+        // If the other axis then goes home, that sample is the lift and this step is discarded.
+        if resetX || resetY
+        {
+            if !resetX { siriCursorLastX = x }
+            if !resetY { siriCursorLastY = y }
+            let appliedX: Float = resetX ? 0 : dx
+            let appliedY: Float = resetY ? 0 : dy
+            guard appliedX != 0 || appliedY != 0 else { return }
+            MFiGameController.remoteTrackpadHandler?(.move(dx: appliedX, dy: appliedY))
+            return
+        }
+        siriCursorLastX = x
+        siriCursorLastY = y
+        guard dx != 0 || dy != 0 else { return }
+        MFiGameController.remoteTrackpadHandler?(.move(dx: dx, dy: dy))
     }
     
     /// Remember the finger. A swipe is movement after the finger has landed; the initial contact is not one.

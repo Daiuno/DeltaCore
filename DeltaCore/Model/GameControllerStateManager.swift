@@ -83,17 +83,7 @@ extension GameControllerStateManager
             }
         }
         stateLock.unlock()
-        
-        for (receiver, mappedInput) in deliveries
-        {
-            ExternalInputDispatch.deliverActivate(
-                controller: gameController,
-                receiver: receiver,
-                input: mappedInput,
-                value: value,
-                physicalIsContinuous: input.isContinuous
-            )
-        }
+        forward(deliveries, physical: input, value: value, isActivate: true)
     }
     
     func deactivate(_ input: Input)
@@ -144,16 +134,53 @@ extension GameControllerStateManager
             activate(input, value: sustainedValue)
             return
         }
-        
+        forward(deliveries, physical: input, value: 0, isActivate: false)
+    }
+    
+    /// Policy runs after the state lock is released. A nil policy only delivers, in the same order as before.
+    private func forward(_ deliveries: [(GameControllerReceiver, Input)], physical: Input, value: Double, isActivate: Bool)
+    {
         for (receiver, mappedInput) in deliveries
         {
-            ExternalInputDispatch.deliverDeactivate(
-                controller: gameController,
-                receiver: receiver,
-                input: mappedInput,
-                physicalIsContinuous: input.isContinuous
-            )
+            switch ExternalInputDispatch.decision(controller: gameController, receiver: receiver, physical: physical)
+            {
+            case .deliver:
+                if isActivate
+                {
+                    ExternalInputDispatch.deliverActivate(
+                        controller: gameController,
+                        receiver: receiver,
+                        input: mappedInput,
+                        value: value,
+                        physicalIsContinuous: physical.isContinuous,
+                        physical: physical
+                    )
+                }
+                else
+                {
+                    ExternalInputDispatch.deliverDeactivate(
+                        controller: gameController,
+                        receiver: receiver,
+                        input: mappedInput,
+                        physicalIsContinuous: physical.isContinuous,
+                        physical: physical
+                    )
+                }
+            case .drop:
+                break
+            case .hold:
+                ExternalInputDispatch.hold(
+                    controller: gameController,
+                    receiver: receiver,
+                    input: mappedInput,
+                    value: value,
+                    isActivate: isActivate,
+                    physicalIsContinuous: physical.isContinuous,
+                    physical: physical
+                )
+            }
         }
+        ExternalInputDispatch.observePhysical(controller: gameController, input: physical, pressed: isActivate, value: isActivate ? value : 0)
     }
     
     func sustain(_ input: Input, value: Double)

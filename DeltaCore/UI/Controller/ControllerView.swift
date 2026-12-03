@@ -192,6 +192,8 @@ public class ControllerView: UIView, GameController
     
     public var enableSkinSoundEffects: Bool = true
     
+    public var allowTouchScreen = true
+    
     //Event interception from external sources: if the closure returns true, it means the external party has intercepted; otherwise, it indicates no intention to intercept.
     public var activateButtonInputInterception: ((AnyInput)->Bool)? = nil
     public var deactivateButtonInputInterception: ((AnyInput)->Bool)? = nil
@@ -331,7 +333,7 @@ public class ControllerView: UIView, GameController
                 }
                 
             case .touchScreen:
-                guard let touchView = self.touchViews[item.id] else { continue }
+                guard allowTouchScreen, let touchView = self.touchViews[item.id] else { continue }
                 touchView.frame = frame
                 
             case .switchButton:
@@ -607,6 +609,8 @@ public extension ControllerView
                     thumbstickViews[item.id] = thumbstickView
                     
                 case .touchScreen:
+                    guard allowTouchScreen else { continue }
+                    
                     let touchView: TouchInputView
                     
                     if let previousTouchView = previousTouchViews[item.id]

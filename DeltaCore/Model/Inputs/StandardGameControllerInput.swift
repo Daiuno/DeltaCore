@@ -67,6 +67,8 @@ public enum StandardGameControllerInput: String, Codable
     case wswanRotation
     case ndsLidToggle
     case skinButtonBinding
+    //v2.1.0
+    case shakeAction
 
     case up
     case down

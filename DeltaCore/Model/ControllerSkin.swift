@@ -168,6 +168,9 @@ public struct ControllerSkin: ControllerSkinProtocol
     private static func parsedRepresentations(from representationsDictionary: RepresentationDictionary, skinID: String, device: Device? = nil, displayType: DisplayType? = nil, orientation: Orientation? = nil) -> Set<Representation>
     {
         var representations = Set<Representation>()
+        // Legacy skins put portrait/landscape directly under the device. A map that already
+        // has display types must not be reparsed as .standard, or an unknown key drops the rest.
+        let hasDisplayType = device != nil && displayType == nil && representationsDictionary.keys.contains { DisplayType(rawValue: $0) != nil }
         
         for (key, dictionary) in representationsDictionary
         {
@@ -184,12 +187,9 @@ public struct ControllerSkin: ControllerSkinProtocol
                 {
                     representations.formUnion(self.parsedRepresentations(from: dictionary, skinID: skinID, device: device, displayType: displayType))
                 }
-                else
+                else if !hasDisplayType
                 {
-                    // Key doesn't exist, so we continue with the same dictionary we're currently iterating, but pass in .standard for displayMode
                     representations.formUnion(self.parsedRepresentations(from: representationsDictionary, skinID: skinID, device: device, displayType: .standard))
-                    
-                    // Return early to prevent us from repeating the above step multiple times
                     return representations
                 }
             }
@@ -839,6 +839,9 @@ private extension ControllerSkin
             case (.iphone, .standard, .large): targetSize = CGSize(width: 414, height: 736)
                 
             case (.iphone, .duo, _): targetSize = CGSize(width: 609, height: 866)
+            // Delta Duo canvases. Kept separate from Manic's 609×866 duo layout.
+            case (.iphone, .inner, _): targetSize = CGSize(width: 626, height: 890)
+            case (.iphone, .outer, _), (.iphone, .cover, _): targetSize = CGSize(width: 466, height: 678)
                 
             case (.iphone, .edgeToEdge, _): targetSize = CGSize(width: 375, height: 812)
             case (.iphone, .splitView, _): return nil
@@ -872,6 +875,7 @@ private extension ControllerSkin
             case (.iphone, .standard, .large): return 3.0
                 
             case (.iphone, .duo, _): return 3.0
+            case (.iphone, .inner, _), (.iphone, .outer, _), (.iphone, .cover, _): return 3.0
             case (.iphone, .edgeToEdge, _): return 3.0
             case (.iphone, .splitView, _): return nil
                 

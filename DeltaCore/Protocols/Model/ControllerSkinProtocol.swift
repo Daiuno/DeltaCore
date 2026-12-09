@@ -47,14 +47,26 @@ public extension ControllerSkinProtocol
         {
             if traits.device == .iphone
             {
-                if traits.displayType == .duo
+                switch traits.displayType
                 {
+                case .duo:
+                    // Manic skins that ship `duo` never get here. Delta skins don't have it,
+                    // so try the layout for this Duo screen before the existing iPad fallback.
+                    traits.displayType = isPhoneDuoOuter ? .outer : .inner
+                case .inner:
+                    traits.displayType = .outer
+                    if self.supports(traits)
+                    {
+                        return traits
+                    }
                     traits.device = .ipad
                     traits.displayType = .standard
-                } else if traits.displayType == .edgeToEdge
-                {
+                case .outer:
+                    traits.device = .ipad
                     traits.displayType = .standard
-                } else {
+                case .edgeToEdge:
+                    traits.displayType = .standard
+                case .standard, .splitView, .cover:
                     return nil
                 }
             }

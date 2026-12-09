@@ -388,6 +388,47 @@ public class MFiGameController: NSObject, GameController
         }
         #endif
     }
+    
+    /// Put the thumbstick axis callbacks back. A WKWebView that calls `navigator.getGamepads()`
+    /// replaces these and does not return them. Button handlers are left as they are.
+    public func restoreThumbstickAxisHandlers() {
+        let thumbstickChangedHandler: (_ input1: MFiGameController.Input, _ input2: MFiGameController.Input, _ value: Float) -> Void = { [unowned self] (input1, input2, value) in
+            if value < 0, abs(value) > deadZone
+            {
+                self.deactivate(input2)
+                self.activate(input1, value: Double(-value))
+            }
+            else if value > 0, abs(value) > deadZone
+            {
+                self.deactivate(input1)
+                self.activate(input2, value: Double(value))
+            }
+            else
+            {
+                self.deactivate(input1)
+                self.deactivate(input2)
+            }
+        }
+        let profile = self.controller.physicalInputProfile
+        if let leftThumbstick = profile.dpads[GCInputLeftThumbstick]
+        {
+            leftThumbstick.xAxis.valueChangedHandler = { (_, value) in
+                thumbstickChangedHandler(.leftThumbstickLeft, .leftThumbstickRight, value)
+            }
+            leftThumbstick.yAxis.valueChangedHandler = { (_, value) in
+                thumbstickChangedHandler(.leftThumbstickDown, .leftThumbstickUp, value)
+            }
+        }
+        if let rightThumbstick = profile.dpads[GCInputRightThumbstick]
+        {
+            rightThumbstick.xAxis.valueChangedHandler = { (_, value) in
+                thumbstickChangedHandler(.rightThumbstickLeft, .rightThumbstickRight, value)
+            }
+            rightThumbstick.yAxis.valueChangedHandler = { (_, value) in
+                thumbstickChangedHandler(.rightThumbstickDown, .rightThumbstickUp, value)
+            }
+        }
+    }
 }
 
 #if os(tvOS)

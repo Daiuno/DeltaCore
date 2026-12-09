@@ -61,7 +61,29 @@ extension ControllerSkin
         case standard
         case edgeToEdge
         case splitView
+        /// Manic skins use one layout for both iPhone Duo displays.
         case duo
+        /// Delta's large inner display. `innie` is accepted as an alias.
+        case inner
+        /// Delta's small outer display. `outie` is accepted as an alias.
+        case outer
+        /// Delta's closed-device cover. Parsed, but not selected for gameplay.
+        case cover
+
+        public init?(rawValue: String)
+        {
+            switch rawValue
+            {
+            case "standard": self = .standard
+            case "edgeToEdge": self = .edgeToEdge
+            case "splitView": self = .splitView
+            case "duo": self = .duo
+            case "cover": self = .cover
+            case "inner", "innie": self = .inner
+            case "outer", "outie": self = .outer
+            default: return nil
+            }
+        }
     }
 
     public enum Orientation: String, CaseIterable

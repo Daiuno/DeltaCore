@@ -223,6 +223,15 @@ public extension ExternalGameControllerManager
     }
 }
 
+extension ExternalGameControllerManager {
+    /// Reattach thumbstick axes after a Ruffle page may have taken them. Not used on connect.
+    public func restoreMFiThumbstickHandlers() {
+        for case let controller as MFiGameController in connectedControllers {
+            controller.restoreThumbstickAxisHandlers()
+        }
+    }
+}
+
 //MARK: - Managing Controllers -
 private extension ExternalGameControllerManager
 {

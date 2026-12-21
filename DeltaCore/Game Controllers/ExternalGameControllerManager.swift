@@ -232,6 +232,27 @@ extension ExternalGameControllerManager {
     }
 }
 
+#if os(tvOS)
+public extension ExternalGameControllerManager
+{
+    /// Keep app-provided controllers in the same player and receiver lifecycle as hardware.
+    func connectRemoteGamepad(name: String) -> MFiGameController
+    {
+        let pad = MFiGameController(controller: GCController.withExtendedGamepad())
+        pad.remoteName = name
+        pad.deadZone = deadZone
+        add(pad)
+        return pad
+    }
+
+    func disconnectRemoteGamepad(_ pad: MFiGameController)
+    {
+        guard pad.controller.isSnapshot else { return }
+        remove(pad)
+    }
+}
+#endif
+
 //MARK: - Managing Controllers -
 private extension ExternalGameControllerManager
 {

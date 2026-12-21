@@ -125,8 +125,15 @@ public class MFiGameController: NSObject, GameController
     private var siriCursorLastY: Float = 0
     #endif
     
+    #if os(tvOS)
+    var remoteName: String?
+    #endif
+
     public var name: String {
         #if os(tvOS)
+        if let remoteName {
+            return remoteName
+        }
         if isSiriRemote {
             return self.controller.productCategory
         }

@@ -80,7 +80,7 @@ public struct ControllerSkin: ControllerSkinProtocol
     
     let archive: Archive
     
-    public init?(fileURL: URL, initGameType: GameType? = nil, supportGameTypes: [GameType]? = nil)
+    public init?(fileURL: URL, initGameType: GameType? = nil, supportGameTypes: [GameType]? = nil, originalFilename: String? = nil)
     {
         self.fileURL = fileURL
         
@@ -123,7 +123,10 @@ public struct ControllerSkin: ControllerSkinProtocol
             self.gameType = gameType
             self.isDebugModeEnabled = isDebugModeEnabled
             
-            let representationsSet = ControllerSkin.parsedRepresentations(from: representationsDictionary, skinID: identifier)
+            // Imported skins may be stored under an extensionless asset ID.
+            let filename = originalFilename ?? fileURL.lastPathComponent
+            let isDeltaSkin = filename.lowercased().hasSuffix(".deltaskin")
+            let representationsSet = ControllerSkin.parsedRepresentations(from: representationsDictionary, skinID: identifier, isDeltaSkin: isDeltaSkin)
             
             var representations = [Traits: Representation]()
             for representation in representationsSet
@@ -165,7 +168,7 @@ public struct ControllerSkin: ControllerSkinProtocol
     }
     
     // Sometimes, recursion really is the best solution ¯\_(ツ)_/¯
-    private static func parsedRepresentations(from representationsDictionary: RepresentationDictionary, skinID: String, device: Device? = nil, displayType: DisplayType? = nil, orientation: Orientation? = nil) -> Set<Representation>
+    private static func parsedRepresentations(from representationsDictionary: RepresentationDictionary, skinID: String, isDeltaSkin: Bool, device: Device? = nil, displayType: DisplayType? = nil, orientation: Orientation? = nil) -> Set<Representation>
     {
         var representations = Set<Representation>()
         // Legacy skins put portrait/landscape directly under the device. A map that already
@@ -179,17 +182,17 @@ public struct ControllerSkin: ControllerSkinProtocol
                 guard let device = Device(rawValue: key) else { continue }
                 
                 guard let dictionary = dictionary as? RepresentationDictionary else { continue }
-                representations.formUnion(self.parsedRepresentations(from: dictionary, skinID: skinID, device: device))
+                representations.formUnion(self.parsedRepresentations(from: dictionary, skinID: skinID, isDeltaSkin: isDeltaSkin, device: device))
             }
             else if displayType == nil
             {
                 if let displayType = DisplayType(rawValue: key), let dictionary = dictionary as? RepresentationDictionary
                 {
-                    representations.formUnion(self.parsedRepresentations(from: dictionary, skinID: skinID, device: device, displayType: displayType))
+                    representations.formUnion(self.parsedRepresentations(from: dictionary, skinID: skinID, isDeltaSkin: isDeltaSkin, device: device, displayType: displayType))
                 }
                 else if !hasDisplayType
                 {
-                    representations.formUnion(self.parsedRepresentations(from: representationsDictionary, skinID: skinID, device: device, displayType: .standard))
+                    representations.formUnion(self.parsedRepresentations(from: representationsDictionary, skinID: skinID, isDeltaSkin: isDeltaSkin, device: device, displayType: .standard))
                     return representations
                 }
             }
@@ -202,7 +205,7 @@ public struct ControllerSkin: ControllerSkinProtocol
                 else { continue }
                 
                 let traits = Traits(device: device, displayType: displayType, orientation: orientation)
-                if let representation = Representation(skinID: skinID, traits: traits, dictionary: dictionary)
+                if let representation = Representation(skinID: skinID, traits: traits, dictionary: dictionary, isDeltaSkin: isDeltaSkin)
                 {
                     representations.insert(representation)
                 }
@@ -544,6 +547,8 @@ extension ControllerSkin
         public var selfRetracting: Bool = true
         
         public var asset: Asset?
+        // Relative artwork size only. Hit testing still uses frame and extendedFrame.
+        var deltaAssetSize: CGSize?
         
         public var id: String
         
@@ -908,7 +913,7 @@ private extension ControllerSkin
             return self.traits.description
         }
         
-        init?(skinID: String, traits: Traits, dictionary: [String: AnyObject])
+        init?(skinID: String, traits: Traits, dictionary: [String: AnyObject], isDeltaSkin: Bool)
         {
             let mappingSize: CGSize
             if let mappingSizeDictionary = dictionary["mappingSize"] as? [String: CGFloat], let size = CGSize(dictionary: mappingSizeDictionary)
@@ -950,7 +955,20 @@ private extension ControllerSkin
                 let itemID = ControllerSkin.itemID(forSkinID: skinID, traits: traits, index: index)
                 if var item = Item(id: itemID, dictionary: dictionary, extendedEdges: extendedEdges, mappingSize: mappingSize)
                 {
-                    if let assetDic = dictionary["asset"] as? [String: String] {
+                    if isDeltaSkin, item.kind == .button || item.kind == .dPad,
+                       let artwork = dictionary["asset"] as? [String: Any],
+                       let name = artwork["name"] as? String ?? artwork["normal"] as? String,
+                       !name.isEmpty {
+                        item.asset = item.kind == .button
+                            ? .button(normal: name, selected: artwork["selected"] as? String)
+                            : .dpad(normal: name)
+                        item.deltaAssetSize = item.frame.size
+                        if let width = artwork["width"] as? CGFloat, let height = artwork["height"] as? CGFloat,
+                           width.isFinite, height.isFinite, width > 0, height > 0,
+                           width <= mappingSize.width, height <= mappingSize.height {
+                            item.deltaAssetSize = CGSize(width: width / mappingSize.width, height: height / mappingSize.height)
+                        }
+                    } else if let assetDic = dictionary["asset"] as? [String: String] {
                         //添加按压效果的素材
                         if item.kind == .button {
                             item.asset = .button(normal: assetDic["normal"] ?? nil, selected: assetDic["selected"] ?? nil)

@@ -47,43 +47,45 @@ public class ButtonsDynamicEffectView: UIView {
                 containingFrame = layoutGuide.layoutFrame
             }
             
-            let noExtendedFrame = view.item.frame.scaled(to: containingFrame)
-            
-            view.frame = noExtendedFrame
-            
-            //设置动效image
+            let frame = view.item.frame.scaled(to: containingFrame)
+            if let size = view.item.deltaAssetSize {
+                view.bounds.size = CGSize(width: size.width * containingFrame.width,
+                                          height: size.height * containingFrame.height)
+                view.center = CGPoint(x: frame.midX, y: frame.midY)
+            } else {
+                view.frame = frame
+            }
+
             if let archive = archive, let asset = view.item.asset {
-                let targetSize = noExtendedFrame.size
-                var normalImage: UIImage? = nil
-                var selectedlImage: UIImage? = nil
-                
-                if let cache = imageDatasCache[view.item.id + "\(targetSize)"] {
-                    //缓存存在
+                let targetSize = view.bounds.size
+                guard targetSize.width > 0, targetSize.height > 0 else { continue }
+                let key = view.item.id + "\(targetSize)"
+                let normalImage: UIImage?
+                let selectedlImage: UIImage?
+                if let cache = imageDatasCache[key] {
                     normalImage = cache.normalImage
                     selectedlImage = cache.selectedlImage
                 } else {
-                    //缓存不存在 从文件中解压出来
-                    var normalImageCache: UIImage? = nil
-                    var selectedImageCache: UIImage? = nil
-                    if view.item.kind == .button, case .button(let normal, let selected) = asset {
-                        //按钮
-                        if let normal = normal, let normalData = extractArchive(archive, with: normal) {
-                            normalImage = UIImage.image(withPDFData: normalData, targetSize: targetSize)
-                            normalImageCache = normalImage
+                    func image(named name: String?) -> UIImage? {
+                        guard let name, let data = extractArchive(archive, with: name) else { return nil }
+                        if view.item.deltaAssetSize != nil && !name.lowercased().hasSuffix(".pdf") {
+                            return UIImage(data: data)
                         }
-                        if let selected = selected, let selectedData = extractArchive(archive, with: selected) {
-                            selectedlImage = UIImage.image(withPDFData: selectedData, targetSize: targetSize)
-                            selectedImageCache = selectedlImage
-                        }
-                    } else if view.item.kind == .dPad, case .dpad(let normal) = asset {
-                        //方向键
-                        if let normal = normal, let normalData = extractArchive(archive, with: normal) {
-                            normalImage = UIImage.image(withPDFData: normalData, targetSize: targetSize)
-                            normalImageCache = normalImage
-                        }
+                        return UIImage.image(withPDFData: data, targetSize: targetSize)
                     }
-                    if normalImageCache != nil || selectedImageCache != nil {
-                        imageDatasCache[view.item.id + "\(targetSize)"] = (normalImageCache, selectedImageCache)
+
+                    switch asset {
+                    case .button(let normal, let selected):
+                        normalImage = image(named: normal)
+                        selectedlImage = image(named: selected)
+                    case .dpad(let normal):
+                        normalImage = image(named: normal)
+                        selectedlImage = nil
+                    case .switch:
+                        continue
+                    }
+                    if normalImage != nil || selectedlImage != nil {
+                        imageDatasCache[key] = (normalImage, selectedlImage)
                     }
                 }
                 view.normalImageView?.image = normalImage
@@ -171,7 +173,7 @@ public class DynamicEffectView: UIView {
     lazy var normalImageView: UIImageView? = {
         let imageView = UIImageView()
         imageView.alpha = 1
-        imageView.contentMode = .center
+        imageView.contentMode = item.deltaAssetSize == nil ? .center : .scaleToFill
         imageView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(imageView)
         NSLayoutConstraint.activate([
@@ -186,7 +188,7 @@ public class DynamicEffectView: UIView {
         if item.kind == .button, let asset = item.asset, case .button(let _, let selected) = asset, selected != nil {
             let imageView = UIImageView()
             imageView.alpha = 0
-            imageView.contentMode = .center
+            imageView.contentMode = item.deltaAssetSize == nil ? .center : .scaleToFill
             imageView.translatesAutoresizingMaskIntoConstraints = false
             addSubview(imageView)
             NSLayoutConstraint.activate([
